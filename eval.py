@@ -69,41 +69,22 @@ def summarize(folder, use_checkpoint=True):
     return result
 
 
-def plot(folders, summary, path):
-    """Left: accuracy curves at 50% data. Right: steps to 99% validation vs data fraction."""
-    fig, (curves, sweep) = plt.subplots(1, 2, figsize=(11, 4))
-    colors = {1.0: "#2a78d6", 0.0: "#c8502d"}
-    names = {1.0: "AdamW, weight decay 1", 0.0: "Adam, no weight decay"}
-
-    for folder, result in zip(folders, summary):
-        if result["train_frac"] != 0.5 or result["seed"] != 0 or result["weight_decay"] not in colors:
-            continue
-        _, rows = load_run(folder)
-        steps, color = [r["step"] for r in rows], colors[result["weight_decay"]]
-        label = names[result["weight_decay"]]
-        curves.plot(steps, [100 * r["train_acc"] for r in rows], "--", color=color, lw=1.3, label=f"train ({label})")
-        curves.plot(steps, [100 * r["val_acc"] for r in rows], color=color, lw=2, label=f"validation ({label})")
-    curves.set(xscale="log", xlabel="Optimization steps", ylabel="Accuracy (%)",
-               title="x / y mod 97, 50% of equations for training")
-    curves.legend(fontsize=8, frameon=False)
-
-    decayed = [r for r in summary if r["weight_decay"] == 1.0]
-    reached = [r for r in decayed if r["val99_step"]]
-    missed = [r for r in decayed if not r["val99_step"]]
-    sweep.scatter([100 * r["train_frac"] for r in reached], [r["val99_step"] for r in reached],
-                  color=colors[1.0], label="reached 99%")
-    if missed:
-        sweep.scatter([100 * r["train_frac"] for r in missed], [r["last_step"] for r in missed],
-                      marker="^", color=colors[0.0], label="stopped before 99%")
-    sweep.set(yscale="log", xlabel="Training data (%)", ylabel="Steps to 99% validation accuracy",
-              title="Less data, longer wait (weight decay 1)")
-    sweep.legend(fontsize=8, frameon=False)
-
-    for axis in (curves, sweep):
+def plot(folders, path):
+    """One panel per run: training and validation accuracy against steps (log scale)."""
+    fig, axes = plt.subplots(1, len(folders), figsize=(5.5 * len(folders), 4), sharey=True, squeeze=False)
+    for axis, folder in zip(axes[0], folders):
+        config, rows = load_run(folder)
+        steps = [r["step"] for r in rows]
+        axis.plot(steps, [100 * r["train_acc"] for r in rows], color="#c8502d", lw=1.5, label="training")
+        axis.plot(steps, [100 * r["val_acc"] for r in rows], color="#2a78d6", lw=1.5, label="validation")
+        axis.set(xscale="log", xlabel="Optimization steps",
+                 title=f"Weight decay {config['weight_decay']:g}, {config['train_frac']:.0%} training data, seed {config['seed']}")
         axis.spines[["top", "right"]].set_visible(False)
         axis.grid(alpha=0.25)
+    axes[0][0].set_ylabel("Accuracy (%)")
+    axes[0][0].legend(frameon=False)
     fig.tight_layout()
-    fig.savefig(path, dpi=160)
+    fig.savefig(path, dpi=150)
 
 
 def main():
@@ -121,9 +102,9 @@ def main():
     print(f"{'run':<24}{'train>=99%':>12}{'val>=99%':>12}{'best val':>10}{'last step':>11}{'verified':>10}")
     for r in summary:
         print(f"{r['run']:<24}{r['train99_step'] or '-':>12}{r['val99_step'] or '-':>12}"
-              f"{r['best_val_acc']:>10.2%}{r['last_step']:>11}{str(r.get('checkpoint_verified', False)):>10}")
+              f"{r['best_val_acc']:>10.4%}{r['last_step']:>11}{str(r.get('checkpoint_verified', False)):>10}")
     (root / "summary.json").write_text(json.dumps(summary, indent=2))
-    plot(folders, summary, root / "grokking.png")
+    plot(folders, root / "grokking.png")
 
 
 if __name__ == "__main__":
